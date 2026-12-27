@@ -1,0 +1,51 @@
+import express from "express";
+import type { Request, Response } from "express";
+import { DatabaseError } from "pg";
+import { z } from "zod";
+import { pool } from "./db.js";
+
+const app = express();
+app.use(express.json());
+
+app.use((_req, res, next) => {
+  res.locals.tenantId = "11111111-1111-4111-8111-111111111111";
+  next();
+});
+
+app.get("/health", async (_req: Request, res: Response) => {
+  await pool.query("SELECT 1");
+  res.json({ ok: true });
+});
+
+const bookingSchema = z.object({
+  advisorId: z.uuid(),
+  startsAt: z.iso.datetime({ offset: true }),
+  email: z.email(),
+});
+
+app.post("/appointments", async (req: Request, res: Response) => {
+  const tenantId: string = res.locals.tenantId;
+  const parsed = bookingSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
+  const { advisorId, startsAt, email } = parsed.data;
+  const advisor = await pool.query(
+    `SELECT * FROM advisors WHERE id = $1 AND tenant_id = $2`,
+    [advisorId, tenantId],
+  );
+  if (advisor.rowCount === 0) return res.status(404).send("No such advisor");
+  const endsAt: Date = new Date(new Date(startsAt).getTime() + 30 * 60 * 1000);
+  try {
+    const row = await pool.query(
+      "INSERT INTO appointments (tenant_id, advisor_id, starts_at, ends_at, email) VALUES ($1, $2, $3, $4, $5) RETURNING *",
+      [tenantId, advisorId, startsAt, endsAt, email],
+    );
+    return res.status(201).json({ appointment: row.rows[0] });
+  } catch (err) {
+    if (err instanceof DatabaseError && err.code === "23P01")
+      return res.status(409).json({ error: "Slot already booked" });
+    throw err;
+  }
+});
+
+const port = Number(process.env.PORT ?? 3000);
+app.listen(port, () => console.log(`API on http://localhost:${port}`));
