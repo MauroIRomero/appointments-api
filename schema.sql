@@ -26,6 +26,13 @@ CREATE TABLE appointments (
   CONSTRAINT valid_range CHECK (ends_at > starts_at)
 );
 
+CREATE TABLE appointments_events (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  appointment_id  uuid NOT NULL REFERENCES appointments(id),
+  type            text NOT NULL,
+  date            timestamptz NOT NULL DEFAULT now()
+);
+
 INSERT INTO tenants (id, name) VALUES
   ('11111111-1111-4111-8111-111111111111', 'Bank A'),
   ('22222222-2222-4222-8222-222222222222', 'Bank B');
