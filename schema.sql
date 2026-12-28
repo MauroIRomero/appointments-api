@@ -26,9 +26,18 @@ CREATE TABLE appointments (
   CONSTRAINT valid_range CHECK (ends_at > starts_at)
 );
 
+CREATE TABLE users (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     uuid NOT NULL REFERENCES tenants(id),
+  email         text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  role          text NOT NULL CHECK (role IN ('admin', 'agent'))
+);
+
 CREATE TABLE appointments_events (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   appointment_id  uuid NOT NULL REFERENCES appointments(id),
+  user_id         uuid NOT NULL REFERENCES users(id),
   type            text NOT NULL,
   date            timestamptz NOT NULL DEFAULT now()
 );
@@ -40,3 +49,8 @@ INSERT INTO tenants (id, name) VALUES
 INSERT INTO advisors (id, tenant_id, name) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', 'Ana'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '22222222-2222-4222-8222-222222222222', 'Bruno');
+
+INSERT INTO users (tenant_id, email, role, password_hash) VALUES
+  ('11111111-1111-4111-8111-111111111111', 'admin@bank-a.test', 'admin', '5aca2f4d118f7c04c2b6ec3471adcfa2:05cf271fa1c679610bc365a096ada6f4b7481540347d7932f88ad33fd8bd4714a89c2786b10e704222c5adddb0c2df3e28b881f20c081fd1316a8e0cdab39e93'),
+  ('11111111-1111-4111-8111-111111111111', 'agent@bank-a.test', 'agent', '5aca2f4d118f7c04c2b6ec3471adcfa2:05cf271fa1c679610bc365a096ada6f4b7481540347d7932f88ad33fd8bd4714a89c2786b10e704222c5adddb0c2df3e28b881f20c081fd1316a8e0cdab39e93'),
+  ('22222222-2222-4222-8222-222222222222', 'admin@bank-b.test', 'admin', '5aca2f4d118f7c04c2b6ec3471adcfa2:05cf271fa1c679610bc365a096ada6f4b7481540347d7932f88ad33fd8bd4714a89c2786b10e704222c5adddb0c2df3e28b881f20c081fd1316a8e0cdab39e93');

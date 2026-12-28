@@ -1,21 +1,21 @@
 import express from "express";
+import type { NextFunction } from "express";
 import type { Request, Response } from "express";
 import { DatabaseError } from "pg";
 import { z } from "zod";
 import { pool } from "./db.js";
+import { authenticate, login, requireRole } from "./auth.js";
 
 const app = express();
 app.use(express.json());
-
-app.use((_req, res, next) => {
-  res.locals.tenantId = "11111111-1111-4111-8111-111111111111";
-  next();
-});
 
 app.get("/health", async (_req: Request, res: Response) => {
   await pool.query("SELECT 1");
   res.json({ ok: true });
 });
+
+app.post("/login", login);
+app.use(authenticate);
 
 const bookingSchema = z.object({
   advisorId: z.uuid(),
@@ -67,38 +67,47 @@ app.post("/appointments", async (req: Request, res: Response) => {
   }
 });
 
-app.post("/appointments/:id/cancel", async (req: Request, res: Response) => {
-  const tenantId: string = res.locals.tenantId;
-  const idSchema = z.object({ id: z.uuid() });
-  const parsed = idSchema.safeParse(req.params);
-  if (!parsed.success) return res.status(400).json({ error: "Invalid id" });
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const result = await client.query(
-      `UPDATE appointments SET status = 'cancelled'
-      WHERE id = $1 AND tenant_id = $2 AND status = $3
-      RETURNING *`,
-      [parsed.data.id, tenantId, "booked"],
-    );
-    if (result.rows.length === 0) {
-      await client.query("ROLLBACK");
-      return res.status(404).json({ error: "Appointment not found" });
-    }
-    await client.query(
-      `INSERT INTO appointments_events (appointment_id, type)
-      VALUES ($1, $2)`,
-      [result.rows[0].id, "cancelled"],
-    );
+app.post(
+  "/appointments/:id/cancel",
+  requireRole("admin"),
+  async (req: Request, res: Response) => {
+    const tenantId: string = res.locals.tenantId;
+    const idSchema = z.object({ id: z.uuid() });
+    const parsed = idSchema.safeParse(req.params);
+    if (!parsed.success) return res.status(400).json({ error: "Invalid id" });
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(
+        `UPDATE appointments SET status = 'cancelled'
+        WHERE id = $1 AND tenant_id = $2 AND status = $3
+        RETURNING *`,
+        [parsed.data.id, tenantId, "booked"],
+      );
+      if (result.rows.length === 0) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "Appointment not found" });
+      }
+      await client.query(
+        `INSERT INTO appointments_events (appointment_id, user_id, type)
+      VALUES ($1, $2, $3)`,
+        [result.rows[0].id, res.locals.userId, "cancelled"],
+      );
 
-    await client.query("COMMIT");
-    return res.json({ appointment: result.rows[0] });
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
-  } finally {
-    client.release();
-  }
+      await client.query("COMMIT");
+      return res.json({ appointment: result.rows[0] });
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+  },
+);
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error(err);
+  res.status(500).json({ error: "Internal server error" });
 });
 
 const port = Number(process.env.PORT ?? 3000);
