@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --env-file=.env.test node_modules/vitest/vitest.mjs run",
     "dev": "tsx watch --env-file=.env src/server.ts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "worker": "tsx watch --env-file=.env src/worker.ts"
   },
   "keywords": [],
   "author": "",

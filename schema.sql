@@ -42,6 +42,18 @@ CREATE TABLE appointments_events (
   date            timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE jobs (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  type          text NOT NULL,
+  payload       jsonb NOT NULL,
+  status        text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done', 'failed')),
+  attempts      int NOT NULL DEFAULT 0,
+  run_at        timestamptz NOT NULL DEFAULT now(),
+  last_error    text,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX jobs_pending ON jobs (run_at) WHERE status = 'pending';
+
 INSERT INTO tenants (id, name) VALUES
   ('11111111-1111-4111-8111-111111111111', 'Bank A'),
   ('22222222-2222-4222-8222-222222222222', 'Bank B');

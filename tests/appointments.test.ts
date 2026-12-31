@@ -1,7 +1,16 @@
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { app } from "../src/app.js";
 import { pool } from "../src/db.js";
+import { processNextJob } from "../src/jobs.js";
 
 const ANA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 let agentA: string;
@@ -34,7 +43,7 @@ beforeAll(async () => {
 
 // Every test starts with no appointments
 beforeEach(async () => {
-  await pool.query("TRUNCATE appointments, appointments_events");
+  await pool.query("TRUNCATE appointments, appointments_events, jobs");
 });
 
 afterAll(async () => {
@@ -105,5 +114,37 @@ describe("cancelling", () => {
 
     expect(booked2.status).toBe(201);
     expect(booked2.body.appointment.status).toBe("booked");
+  });
+});
+
+describe("email jobs", () => {
+  it("sends each email once, even with two workers", async () => {
+    await book(agentA);
+    const sendEmail = vi.fn().mockResolvedValue(undefined);
+
+    await Promise.all([processNextJob(sendEmail), processNextJob(sendEmail)]);
+
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't create 2 jobs after a 409", async () => {
+    await book(agentA);
+    const second = await book(agentA);
+
+    expect(second.status).toBe(409);
+    const { rows } = await pool.query(`SELECT id FROM jobs`);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("has correct data after failing", async () => {
+    await book(agentA);
+    const sendEmail = vi.fn().mockRejectedValue(new Error("down"));
+
+    await processNextJob(sendEmail);
+
+    const { rows } = await pool.query(`SELECT * FROM jobs`);
+    expect(rows[0].status).toBe("pending");
+    expect(rows[0].attempts).toBe(1);
+    expect(rows[0].last_error).toBe("down");
   });
 });

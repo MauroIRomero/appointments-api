@@ -50,20 +50,31 @@ app.post("/appointments", async (req: Request, res: Response) => {
     WHERE id = $1 AND tenant_id = $2`,
     [advisorId, tenantId],
   );
-  if (advisor.rowCount === 0) return res.status(404).send("No such advisor");
+  if (advisor.rowCount === 0)
+    return res.status(404).json({ error: "No such advisor" });
   const endsAt: Date = new Date(new Date(startsAt).getTime() + 30 * 60 * 1000);
+  const client = await pool.connect();
   try {
-    const row = await pool.query(
+    await client.query("BEGIN");
+    const row = await client.query(
       `INSERT INTO appointments (tenant_id, advisor_id, starts_at, ends_at, email)
       VALUES ($1, $2, $3, $4, $5)
       RETURNING *`,
       [tenantId, advisorId, startsAt, endsAt, email],
     );
+    await client.query(`INSERT INTO jobs (type, payload) VALUES ($1, $2)`, [
+      "confirmation_email",
+      { to: email, startsAt },
+    ]);
+    await client.query("COMMIT");
     return res.status(201).json({ appointment: row.rows[0] });
   } catch (err) {
+    await client.query("ROLLBACK");
     if (err instanceof DatabaseError && err.code === "23P01")
       return res.status(409).json({ error: "Slot already booked" });
     throw err;
+  } finally {
+    client.release();
   }
 });
 
